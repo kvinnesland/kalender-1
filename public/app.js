@@ -1,14 +1,10 @@
 const $ = (s, r = document) => r.querySelector(s);
-const CATS = [
-  { id: 'aktivitet', icon: '🎄', label: 'Aktivitet' },
-  { id: 'middag', icon: '🍽️', label: 'Middag' },
-  { id: 'annet', icon: '✨', label: 'Annet' },
-];
 const WD = ['søndag', 'mandag', 'tirsdag', 'onsdag', 'torsdag', 'fredag', 'lørdag'];
 const WD3 = ['søn', 'man', 'tir', 'ons', 'tor', 'fre', 'lør'];
+const MONTHS = ['januar', 'februar', 'mars', 'april', 'mai', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'desember'];
+const MON3 = MONTHS.map((m) => m.slice(0, 3));
 
-const PCOL = ['#d7263d', '#2f9a5f', '#3b82c4', '#b8860b'];
-const st = { sheetPeople: [], me: null, events: [], days: [], idx: 0, view: 'day', editing: null, sheetCat: 'aktivitet', armed: false };
+const st = { me: null, events: [], lists: [], days: [], idx: 0, view: 'overview', editing: null, armed: false, sig: '', lsig: '' };
 
 // ---------- Hjelpere ----------
 function h(tag, props = {}, ...kids) {
@@ -25,7 +21,6 @@ const dateOf = (iso) => new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.sl
 const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const todayIso = () => isoOf(new Date());
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
-const dayNum = (iso) => +iso.slice(8);
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -34,180 +29,100 @@ async function api(path, opts = {}) {
     body: opts.body ? JSON.stringify(opts.body) : undefined,
     credentials: 'same-origin',
   });
-  if (res.status === 401 && !path.startsWith('/api/login')) { showLogin(); throw new Error('Ikke innlogget'); }
+  if (res.status === 401) { showLogin(); throw new Error('Ikke innlogget'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Noe gikk galt');
+  if (data.warning) toast(data.warning);
   return data;
 }
 
 let toastTimer;
 function toast(msg, action) {
+  if (!msg) return;
   const t = $('#toast');
   t.replaceChildren(msg);
   if (action) t.append(h('button', { onclick: () => { t.hidden = true; action.fn(); } }, action.label));
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), action ? 6000 : 3000);
+  toastTimer = setTimeout(() => (t.hidden = true), action ? 6000 : 3500);
 }
-
-// ---------- Pynt: lys og snø ----------
-(function decorate() {
-  const colors = ['#d7263d', '#f2c14e', '#2f9a5f', '#4aa8ff', '#fff8ec'];
-  const box = $('#lights');
-  for (let i = 0; i < 14; i++) {
-    const b = h('i');
-    b.style.color = colors[i % colors.length];
-    b.style.animationDelay = `${(i % 5) * 0.4}s`;
-    box.append(b);
-  }
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { $('#snow').remove(); return; }
-  const c = $('#snow'), ctx = c.getContext('2d');
-  let W, H, flakes = [];
-  const size = () => {
-    const dpr = Math.min(devicePixelRatio || 1, 2);
-    W = c.width = innerWidth * dpr; H = c.height = innerHeight * dpr;
-    flakes = Array.from({ length: innerWidth < 600 ? 38 : 70 }, () => ({
-      x: Math.random() * W, y: Math.random() * H, r: (1 + Math.random() * 2.6) * dpr,
-      v: (0.4 + Math.random() * 1) * dpr, d: Math.random() * Math.PI * 2,
-    }));
-  };
-  size(); addEventListener('resize', size);
-  let t = 0;
-  (function frame() {
-    if (!document.hidden) {
-      ctx.clearRect(0, 0, W, H);
-      ctx.fillStyle = 'rgba(255,255,255,.8)';
-      t += 0.01;
-      for (const f of flakes) {
-        f.y += f.v; f.x += Math.sin(t + f.d) * 0.5;
-        if (f.y > H + 5) { f.y = -5; f.x = Math.random() * W; }
-        ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 7); ctx.fill();
-      }
-    }
-    requestAnimationFrame(frame);
-  })();
-})();
 
 // ---------- Innlogging ----------
+const ERRORS = {
+  ikketilgang: 'Denne Google-kontoen har ikke tilgang.',
+  avbrutt: 'Innloggingen ble avbrutt.',
+  kalender: 'Du må gi tilgang til Google Kalender for at synkroniseringen skal virke.',
+  feil: 'Noe gikk galt med innloggingen. Prøv igjen.',
+};
 function showLogin() {
   $('#app').hidden = true; $('#login').hidden = false;
-  $('#emailForm').hidden = false; $('#codeForm').hidden = true; $('#loginMsg').textContent = '';
-  if (es) { es.close(); es = null; }
+  const err = new URLSearchParams(location.search).get('err');
+  $('#loginMsg').textContent = ERRORS[err] || '';
+  if (err) history.replaceState(null, '', '/');
+  st.me = null;
 }
-const msg = (t) => ($('#loginMsg').textContent = t);
-$('#emailForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = $('#emailForm button'); btn.disabled = true; msg('Sender kode…');
-  try {
-    await api('/api/login/start', { method: 'POST', body: { email: $('#email').value } });
-    $('#emailForm').hidden = true; $('#codeForm').hidden = false; msg('Koden er på vei til innboksen din.');
-    $('#code').value = ''; $('#code').focus();
-  } catch (err) { msg(err.message); }
-  btn.disabled = false;
-});
-$('#backBtn').addEventListener('click', () => { $('#emailForm').hidden = false; $('#codeForm').hidden = true; msg(''); });
-async function submitCode() {
-  const code = $('#code').value.replace(/\D/g, '');
-  if (code.length !== 6) return;
-  msg('Sjekker…');
-  try {
-    await api('/api/login/verify', { method: 'POST', body: { email: $('#email').value, code } });
-    await boot();
-  } catch (err) { msg(err.message); $('#code').select(); }
-}
-$('#codeForm').addEventListener('submit', (e) => { e.preventDefault(); submitCode(); });
-$('#code').addEventListener('input', () => { if ($('#code').value.replace(/\D/g, '').length === 6) submitCode(); });
 
 // ---------- Data ----------
 let loadTimer;
-async function load() {
-  const { events } = await api('/api/events');
-  st.events = events;
-  render();
+async function load(force = false) {
+  const [{ events }, { lists }] = await Promise.all([api(`/api/events${force ? '?force=1' : ''}`), api('/api/lists')]);
+  const sig = JSON.stringify(events), lsig = JSON.stringify(lists);
+  const evChanged = sig !== st.sig, lChanged = lsig !== st.lsig;
+  st.sig = sig; st.lsig = lsig; st.events = events; st.lists = lists;
+  if (evChanged) { renderStrip(); renderPager(); renderOverview(); }
+  if (lChanged) renderLists();
 }
 const loadSoon = () => { clearTimeout(loadTimer); loadTimer = setTimeout(() => load().catch(() => {}), 150); };
-const evFor = (day, cat) => st.events.filter((e) => e.day === day && (!cat || e.category === cat));
+const evFor = (day) => st.events.filter((e) => e.day === day);
+const typing = () => st.view === 'lists' && document.activeElement?.matches?.('input');
 
-let es;
-function connect() {
-  if (es) es.close();
-  es = new EventSource('/api/stream');
-  es.addEventListener('change', loadSoon);
-}
-document.addEventListener('visibilitychange', () => { if (!document.hidden && st.me) { loadSoon(); if (!es || es.readyState === 2) connect(); } });
+// Vercel har ingen langlevende tilkoblinger, så vi henter på nytt jevnlig mens appen er synlig.
+setInterval(() => { if (!document.hidden && st.me && !typing()) loadSoon(); }, 30000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !st.me) return;
+  if (st.today !== todayIso()) boot(); else loadSoon();
+});
 addEventListener('online', loadSoon);
 
-// ---------- Rendering ----------
-function countdownText() {
-  const t = todayIso();
-  const diff = Math.round((dateOf('2026-12-24') - dateOf(t)) / 86400000);
-  if (diff > 1) return `${diff} dager til julaften 🎅`;
-  if (diff === 1) return 'I morgen er det julaften! 🎅';
-  if (diff === 0) return 'Det er julaften! 🎄';
-  if (t <= '2026-12-26') return 'God jul! 🎄';
-  return 'God jul og godt nyttår ✨';
-}
-function dayTitle(iso) {
-  const d = dateOf(iso);
-  return `${cap(WD[d.getDay()])} ${d.getDate()}. desember`;
-}
+// ---------- Rendering: dager ----------
+const dayTitle = (iso) => { const d = dateOf(iso); return `${cap(WD[d.getDay()])} ${d.getDate()}. ${MONTHS[d.getMonth()]}`; };
 function dayHint(iso) {
-  if (iso === todayIso()) return 'I dag';
-  return { '2026-12-24': 'Julaften 🎄', '2026-12-25': '1. juledag', '2026-12-26': '2. juledag', '2026-12-31': 'Nyttårsaften 🎆' }[iso] || '';
+  const diff = Math.round((dateOf(iso) - dateOf(todayIso())) / 86400000);
+  return { '-1': 'I går', 0: 'I dag', 1: 'I morgen' }[diff] || '';
 }
 
 function renderStrip() {
-  const strip = $('#strip');
-  strip.replaceChildren(...st.days.map((iso, i) => {
+  $('#countdown').textContent = dayTitle(todayIso());
+  $('#strip').replaceChildren(...st.days.map((iso, i) => {
     const d = dateOf(iso);
-    const cats = new Set(evFor(iso).map((e) => e.category));
     return h('button', {
       class: `chip${i === st.idx ? ' on' : ''}${iso === todayIso() ? ' today' : ''}`,
       'data-i': i, 'aria-label': dayTitle(iso),
       onclick: () => { const was = st.view; if (was !== 'day') setView('day'); goTo(i, was === 'day'); },
     },
-      iso === '2026-12-24' ? h('span', { class: 'mark' }, '🎄') : null,
       h('small', {}, WD3[d.getDay()]), h('b', {}, d.getDate()),
-      h('div', { class: 'dots' }, [...cats].map(() => h('i'))));
+      h('em', { class: 'mon' }, d.getDate() === 1 || i === 0 ? MON3[d.getMonth()] : '\u00a0'),
+      h('div', { class: 'dots' }, evFor(iso).length ? h('i') : null));
   }));
-}
-
-// Rundinger med forbokstav: fylt farge = med, nedtonet = ikke med. Middag er alltid for alle, så ingen rundinger der.
-function peopleDots(ev, small = false) {
-  if (ev.category === 'middag') return null;
-  const all = st.me.people;
-  return h('div', { class: 'pdots', title: ev.people.join(', ') },
-    all.map((n, i) => h('span', {
-      class: `pd${small ? ' sm' : ''}${ev.people.includes(n) ? '' : ' off'}`,
-      style: ev.people.includes(n) ? `background:${PCOL[i % PCOL.length]}` : '',
-    }, n[0])));
 }
 
 function itemEl(ev) {
   return h('div', {
-    class: `item${ev.done ? ' done' : ''}${!ev.done && ev.title.trim().endsWith('?') ? ' tentative' : ''}`,
-    role: 'button', tabindex: '0',
-    onclick: () => openSheet({ ev }),
-    onkeydown: (e) => { if (e.key === 'Enter') openSheet({ ev }); },
+    class: `item${ev.done ? ' done' : ''}`, role: 'button', tabindex: '0',
+    onclick: () => openSheet({ ev }), onkeydown: (e) => { if (e.key === 'Enter') openSheet({ ev }); },
   },
-    h('button', { class: 'tick', 'aria-label': ev.done ? 'Gjør uavklart' : 'Marker som avtalt', onclick: (e) => { e.stopPropagation(); toggleDone(ev); } }, '✓'),
-    h('div', { class: 'txt' }, h('div', { class: 't' }, ev.title), peopleDots(ev), ev.updatedBy && ev.updatedBy !== 'Start' ? h('div', { class: 'by' }, ev.updatedBy) : null),
+    h('button', { class: 'tick', 'aria-label': ev.done ? 'Marker som ikke ferdig' : 'Marker som ferdig', onclick: (e) => { e.stopPropagation(); toggleDone(ev); } }, '✓'),
+    h('div', { class: 'txt' }, h('div', { class: 't' }, ev.title), ev.google ? h('div', { class: 'by' }, 'Google Kalender') : null),
     ev.time ? h('span', { class: 'time' }, ev.time) : null);
 }
 
 function fillPanel(panel, iso) {
-  const hint = dayHint(iso);
+  const list = evFor(iso);
   panel.replaceChildren(
     h('h2', {}, dayTitle(iso)),
-    h('div', { class: 'hint' }, hint || '\u00a0'),
-    ...CATS.map((c) => {
-      const list = evFor(iso, c.id);
-      return h('div', { class: 'sec' },
-        h('div', { class: 'sec-h' }, h('span', {}, c.icon), h('span', {}, c.label),
-          h('button', { class: 'add', 'aria-label': `Legg til ${c.label.toLowerCase()}`, onclick: () => openSheet({ day: iso, category: c.id }) }, '+')),
-        list.length ? list.map(itemEl)
-          : h('button', { class: 'empty', onclick: () => openSheet({ day: iso, category: c.id }) }, 'Ingenting ennå. Trykk for å legge til'));
-    }));
+    h('div', { class: 'hint' }, dayHint(iso) || '\u00a0'),
+    list.length ? list.map(itemEl)
+      : h('button', { class: 'empty', onclick: () => openSheet({ day: iso }) }, 'Ingenting planlagt. Trykk for å legge til'));
 }
 
 function renderPager() {
@@ -222,18 +137,13 @@ function renderPager() {
 function renderOverview() {
   const box = $('#overview'), keep = box.scrollTop;
   box.replaceChildren(...st.days.map((iso, i) => {
-    const lines = CATS.flatMap((c) => evFor(iso, c.id).map((e) => h('div', { class: `ov-line${e.done ? ' done' : ''}` },
-      h('span', {}, c.icon), e.time ? h('span', { class: 'time' }, e.time) : null, h('span', { class: 'tx' }, e.title), peopleDots(e, true))));
+    const lines = evFor(iso).map((e) => h('div', { class: `ov-line${e.done ? ' done' : ''}` },
+      e.time ? h('span', { class: 'time' }, e.time) : null, h('span', { class: 'tx' }, e.title)));
     return h('button', { class: `ov-day${iso === todayIso() ? ' today' : ''}`, onclick: () => { setView('day'); goTo(i, false); } },
       h('h3', {}, dayTitle(iso), h('em', {}, dayHint(iso))),
       lines.length ? lines : h('div', { class: 'ov-none' }, 'Ingenting planlagt'));
   }));
   box.scrollTop = keep;
-}
-
-function render() {
-  $('#countdown').textContent = countdownText();
-  renderStrip(); renderPager(); renderOverview();
 }
 
 function goTo(i, smooth = true) {
@@ -278,53 +188,32 @@ $('#overview').addEventListener('scroll', () => {
 
 function setView(v) {
   st.view = v;
-  $('#dayView').hidden = v !== 'day'; $('#overview').hidden = v !== 'overview';
+  $('#dayView').hidden = v !== 'day'; $('#overview').hidden = v !== 'overview'; $('#lists').hidden = v !== 'lists';
+  $('#strip').hidden = v === 'lists'; $('#fab').hidden = v === 'lists';
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
   if (v === 'overview') requestAnimationFrame(() => scrollOverviewTo(st.idx));
   if (v === 'day') requestAnimationFrame(() => { const p = $('#pager'); p.scrollTo({ left: st.idx * p.clientWidth }); });
 }
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 
-// ---------- Endre ting ----------
+// ---------- Endre hendelser ----------
 async function toggleDone(ev) {
   const prev = ev.done;
-  ev.done = !prev; render();
-  try { await api(`/api/events/${ev.id}`, { method: 'PATCH', body: { done: ev.done } }); }
-  catch (err) { ev.done = prev; render(); toast(err.message); }
+  ev.done = !prev; renderPager(); renderOverview();
+  try { await api(`/api/events/${ev.id}`, { method: 'PATCH', body: { done: ev.done } }); loadSoon(); }
+  catch (err) { ev.done = prev; renderPager(); renderOverview(); toast(err.message); }
 }
 
-function drawWho() {
-  $('#whoBox').hidden = st.sheetCat === 'middag';
-  const all = st.me.people;
-  $('#who').replaceChildren(...all.map((n, i) => h('button', {
-    type: 'button', class: st.sheetPeople.includes(n) ? 'on' : '', 'aria-pressed': String(st.sheetPeople.includes(n)),
-    onclick: () => {
-      const on = st.sheetPeople.includes(n);
-      if (on && st.sheetPeople.length === 1) return; // minst én må være med
-      st.sheetPeople = on ? st.sheetPeople.filter((x) => x !== n) : all.filter((x) => st.sheetPeople.includes(x) || x === n);
-      drawWho();
-    },
-  }, h('span', { class: 'pd', style: `background:${PCOL[i % PCOL.length]}` }, n[0]), n)));
-}
-function drawCatSeg() {
-  $('#catSeg').replaceChildren(...CATS.map((c) => h('button', {
-    type: 'button', role: 'radio', class: st.sheetCat === c.id ? 'on' : '', 'aria-checked': String(st.sheetCat === c.id),
-    onclick: () => { st.sheetCat = c.id; drawCatSeg(); drawWho(); },
-  }, h('span', {}, c.icon), c.label)));
-}
-function openSheet({ ev, day, category }) {
+function openSheet({ ev, day }) {
   st.editing = ev || null; st.armed = false;
-  st.sheetCat = ev ? ev.category : category || 'aktivitet';
-  $('#sheetTitle').textContent = ev ? 'Endre' : 'Ny ting 🎁';
-  $('#fDay').replaceChildren(...st.days.map((iso) => h('option', { value: iso }, `${WD3[dateOf(iso).getDay()]} ${dayNum(iso)}. des`)));
+  $('#sheetTitle').textContent = ev ? 'Endre' : 'Ny hendelse';
+  $('#fDay').replaceChildren(...st.days.map((iso) => h('option', { value: iso }, `${WD3[dateOf(iso).getDay()]} ${dateOf(iso).getDate()}. ${MON3[dateOf(iso).getMonth()]}`)));
   $('#fDay').value = ev ? ev.day : day || st.days[st.idx];
   $('#fTitle').value = ev ? ev.title : '';
   $('#fTime').value = ev ? ev.time : '';
   $('#fDone').checked = ev ? ev.done : false;
   const del = $('#delBtn'); del.hidden = !ev; del.textContent = 'Slett'; del.classList.remove('armed');
   $('.actions').classList.toggle('new', !ev);
-  st.sheetPeople = ev && ev.people.length ? [...ev.people] : [...st.me.people];
-  drawCatSeg(); drawWho();
   $('#scrim').hidden = false; $('#sheet').hidden = false;
   if (!ev) setTimeout(() => $('#fTitle').focus(), 280);
 }
@@ -335,20 +224,15 @@ $('#fab').addEventListener('click', () => openSheet({ day: st.days[st.idx] }));
 
 $('#sheet').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const body = { day: $('#fDay').value, category: st.sheetCat, title: $('#fTitle').value, time: $('#fTime').value, done: $('#fDone').checked };
-  if (st.sheetCat !== 'middag') body.people = st.sheetPeople;
+  const body = { day: $('#fDay').value, title: $('#fTitle').value, time: $('#fTime').value, done: $('#fDone').checked };
   if (!body.title.trim()) return;
   const wasEdit = st.editing;
   closeSheet();
   try {
-    if (wasEdit) {
-      const r = await api(`/api/events/${wasEdit.id}`, { method: 'PATCH', body });
-      Object.assign(wasEdit, r);
-    } else {
-      st.events.push(await api('/api/events', { method: 'POST', body }));
-    }
+    if (wasEdit) await api(`/api/events/${wasEdit.id}`, { method: 'PATCH', body });
+    else await api('/api/events', { method: 'POST', body });
     if (body.day !== st.days[st.idx]) goTo(st.days.indexOf(body.day));
-    render(); loadSoon();
+    await load();
   } catch (err) { toast(err.message); }
 });
 
@@ -356,82 +240,97 @@ $('#delBtn').addEventListener('click', async () => {
   const ev = st.editing; if (!ev) return;
   if (!st.armed) { st.armed = true; $('#delBtn').textContent = 'Trykk igjen for å slette'; $('#delBtn').classList.add('armed'); return; }
   closeSheet();
-  const copy = { day: ev.day, category: ev.category, title: ev.title, time: ev.time, done: ev.done };
-  st.events = st.events.filter((x) => x.id !== ev.id); render();
+  const copy = { day: ev.day, title: ev.title, time: ev.time, done: ev.done };
+  st.events = st.events.filter((x) => x.id !== ev.id); renderStrip(); renderPager(); renderOverview();
   try {
     await api(`/api/events/${ev.id}`, { method: 'DELETE' });
     toast('Slettet', { label: 'Angre', fn: async () => { try { await api('/api/events', { method: 'POST', body: copy }); loadSoon(); } catch (err) { toast(err.message); } } });
   } catch (err) { toast(err.message); loadSoon(); }
 });
 
+// ---------- Lister: handleliste og sjekklister ----------
+function addRow(placeholder, onAdd) {
+  const input = h('input', { type: 'text', placeholder, maxlength: '200', autocomplete: 'off', enterkeyhint: 'done' });
+  return h('form', {
+    class: 'addrow',
+    onsubmit: async (e) => { e.preventDefault(); const v = input.value.trim(); if (!v) return; input.value = ''; try { await onAdd(v); } catch (err) { toast(err.message); } },
+  }, input, h('button', { class: 'add', type: 'submit', 'aria-label': 'Legg til' }, '＋'));
+}
+async function refreshLists(focusId) {
+  const { lists } = await api('/api/lists');
+  st.lists = lists; st.lsig = JSON.stringify(lists); renderLists();
+  if (focusId) $(`#lists [data-list="${focusId}"] input`)?.focus();
+}
+function listItemEl(it) {
+  return h('div', { class: `item li${it.done ? ' done' : ''}` },
+    h('button', {
+      class: 'tick', 'aria-label': it.done ? 'Fjern avkryssing' : 'Kryss av',
+      onclick: async () => { it.done = !it.done; renderLists(); try { await api(`/api/items/${it.id}`, { method: 'PATCH', body: { done: it.done } }); await refreshLists(); } catch (err) { toast(err.message); refreshLists(); } },
+    }, '✓'),
+    h('div', { class: 'txt' }, h('div', { class: 't' }, it.text)),
+    h('button', {
+      class: 'x', 'aria-label': 'Slett',
+      onclick: async () => { try { await api(`/api/items/${it.id}`, { method: 'DELETE' }); await refreshLists(); } catch (err) { toast(err.message); } },
+    }, '×'));
+}
+function listCard(l) {
+  const done = l.items.filter((i) => i.done).length;
+  const shopping = l.kind === 'shopping';
+  let armed = false;
+  const del = shopping ? null : h('button', {
+    class: 'link danger', onclick: async (e) => {
+      if (!armed) { armed = true; e.target.textContent = 'Trykk igjen for å slette listen'; return; }
+      try { await api(`/api/lists/${l.id}`, { method: 'DELETE' }); await refreshLists(); } catch (err) { toast(err.message); }
+    },
+  }, 'Slett liste');
+  const card = h('div', { class: 'sec', 'data-list': l.id },
+    h('div', { class: 'sec-h' }, h('span', {}, shopping ? '🛒' : '☑️'), h('span', {}, l.title),
+      l.items.length ? h('span', { class: 'cnt' }, `${done}/${l.items.length}`) : null),
+    l.items.map(listItemEl),
+    addRow(shopping ? 'Legg til vare…' : 'Legg til punkt…', async (text) => {
+      await api(`/api/lists/${l.id}/items`, { method: 'POST', body: { text } });
+      await refreshLists(l.id);
+    }),
+    h('div', { class: 'list-foot' },
+      done ? h('button', { class: 'link', onclick: async () => { try { await api(`/api/lists/${l.id}/clear-done`, { method: 'POST' }); await refreshLists(); } catch (err) { toast(err.message); } } }, 'Fjern avkryssede') : null,
+      del));
+  return card;
+}
+function renderLists() {
+  const box = $('#lists'), keep = box.scrollTop;
+  box.replaceChildren(
+    ...st.lists.map(listCard),
+    h('div', { class: 'sec' }, h('div', { class: 'sec-h' }, h('span', {}, '➕'), h('span', {}, 'Ny sjekkliste')),
+      addRow('Navn, f.eks. Pakkeliste', async (title) => { await api('/api/lists', { method: 'POST', body: { title } }); await refreshLists(); })));
+  box.scrollTop = keep;
+}
+
 // ---------- Meny ----------
 $('#menuBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#menu').hidden = !$('#menu').hidden; });
 addEventListener('click', (e) => { if (!$('#menu').contains(e.target)) $('#menu').hidden = true; });
 $('#logoutBtn').addEventListener('click', async () => {
-  let endpoint = '';
-  try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (sub) { endpoint = sub.endpoint; await sub.unsubscribe(); } } catch {}
-  try { await api('/api/logout', { method: 'POST', body: { endpoint } }); } catch {}
-  st.me = null; $('#menu').hidden = true; showLogin();
-});
-
-// ---------- Push ----------
-const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-const b64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '=')), (c) => c.charCodeAt(0));
-
-async function currentSub() {
-  if (!pushSupported) return null;
-  return (await navigator.serviceWorker.ready).pushManager.getSubscription();
-}
-async function refreshBell() {
-  const sub = await currentSub().catch(() => null);
-  const on = !!sub && Notification.permission === 'granted';
-  $('#bellBtn').classList.toggle('on', on);
-  $('#bellBtn').textContent = on ? '🔔' : '🔕';
-  if (sub) api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } }).catch(() => {});
-}
-$('#bellBtn').addEventListener('click', async () => {
-  if (!pushSupported) {
-    return toast(isIOS && !standalone ? 'iPhone: trykk Del → «Legg til på Hjem-skjerm», åpne appen derfra og prøv igjen.' : 'Denne nettleseren støtter ikke push.');
-  }
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription();
-    if (sub) {
-      await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
-      await sub.unsubscribe(); toast('Varsler er slått av'); return refreshBell();
-    }
-    if ((await Notification.requestPermission()) !== 'granted') return toast('Varsler er blokkert i innstillingene.');
-    const { key } = await api('/api/push/key');
-    const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });
-    await api('/api/push/subscribe', { method: 'POST', body: { subscription: s.toJSON() } });
-    toast('Varsler er på 🔔'); refreshBell();
-  } catch (err) { toast(err.message || 'Kunne ikke slå på varsler'); }
+  try { await api('/api/logout', { method: 'POST' }); } catch {}
+  $('#menu').hidden = true; showLogin();
 });
 
 // ---------- Oppstart ----------
 async function boot() {
   let me;
   try { me = await api('/api/me'); } catch { return showLogin(); }
-  st.me = me;
+  st.me = me; st.today = me.today; st.sig = ''; st.lsig = '';
   st.days = [];
   for (let d = dateOf(me.first); isoOf(d) <= me.last; d.setDate(d.getDate() + 1)) st.days.push(isoOf(d));
-  const want = new URLSearchParams(location.search).get('day') || todayIso();
-  st.idx = Math.max(0, st.days.indexOf(want));
+  st.idx = Math.max(0, st.days.indexOf(todayIso()));
   $('#login').hidden = true; $('#app').hidden = false;
   $('.avatar').textContent = me.name[0].toUpperCase();
-  $('#menuWho').textContent = `Innlogget som ${me.name} (${me.email})`;
+  $('#menuWho').textContent = `Innlogget som ${me.name} (${me.email})${me.google ? '' : '. Google Kalender er ikke koblet til, logg inn på nytt.'}`;
   $('#pager').replaceChildren();
-  try { await load(); } catch {}
+  const err = new URLSearchParams(location.search).get('err');
+  if (err) { toast(ERRORS[err]); history.replaceState(null, '', '/'); }
+  try { await load(true); } catch {}
   goTo(st.idx, false);
-  // Oversikt er standard. Åpnes appen fra et push-varsel (?day=...), vis den dagen.
-  setView(new URLSearchParams(location.search).has('day') ? 'day' : 'overview');
-  connect(); refreshBell();
+  setView(st.view);
 }
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
-  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'open-day') { const i = st.days.indexOf(e.data.day); if (i >= 0) { setView('day'); goTo(i); } loadSoon(); } });
-}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();

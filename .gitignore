@@ -21,3 +21,6 @@ venv/
 *.log
 .cache/
 coverage/
+
+# Vercel
+.vercel/

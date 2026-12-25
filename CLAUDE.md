@@ -8,9 +8,9 @@ Full oversikt over hva som finnes: `docs/infrastruktur.md`. Les den når du fakt
 
 Er dette en helt ny økt i et fersk klonet eller kopiert prosjekt, still brukeren disse spørsmålene tidlig, før du bygger for mye eller foreslår deploy, i stedet for å anta at alt er i orden:
 
-1. Har brukeren en brukerkonto med tilgang til basbeta sin Coolify-instans? Uten den kan ikke appen deployes, databaser opprettes eller miljøvariabler settes, uansett hvor riktig koden er.
-2. Skal repoet ligge i basbeta sin GitHub-organisasjon (enklest, dukker da opp i en dropdown i Coolify), eller skal det legges til i Coolify via en offentlig repo-URL eller et Docker-image?
-3. Bruker prosjektet noe som krever en egen konto utenfor Coolify, som Brevo for e-post eller Slack for varsler fra Uptime Kuma? Bare relevant hvis prosjektet faktisk trenger det.
+1. Har brukeren tilgang til Vercel-prosjektet og til databasen i basbeta sin Coolify-instans (for tilkoblingsstrengen)?
+2. Er databasen nåbar utenfra med SSL, siden Vercel ikke har faste IP-adresser?
+3. Finnes det en Google Cloud-konto med OAuth-klient (Calendar API aktivert) for appen?
 
 Mangler noe av dette, si det tydelig og vis til Håvard (haavard.kvinnesland@bas.no) for tilgang, i stedet for å late som om det er løst. Er alt på plass, eller er dette en økt som fortsetter et prosjekt som allerede er i gang, gå videre uten å ta opp sjekklisten igjen.
 
@@ -27,7 +27,7 @@ Når du skal legge til noe som krever database, fillagring, autentisering, e-pos
    Si tydelig ifra når et forslag flytter data ut av vår egen infrastruktur, og hvorfor du foreslår det likevel.
 5. Er du usikker på hva som passer best: spør brukeren i stedet for å anta.
 
-Trenger prosjektet innlogging med e-post og engangskode: bygg det selv etter `docs/engangskode-login.md`, ikke foreslå Hanko for dette. Hanko ble testet og passer ikke til enkel kode-login.
+Dette prosjektet bruker Google-innlogging (OAuth) og tovegs-synk mot Google Kalender, ikke e-postkode. Maks 5 brukere via `ALLOWED_EMAILS`, og ingen data deles mellom brukere: alle spørringer må filtreres på `user_id`.
 
 ## Hold det enkelt og billig i tokens
 
@@ -42,8 +42,6 @@ Trenger prosjektet innlogging med e-post og engangskode: bygg det selv etter `do
 
 ## Deploy
 
-Prosjektet er ment å kjøre via Coolify. Så snart det finnes en fungerende Dockerfile (eller Coolify klarer å bygge det automatisk), er det klart til deploy: push til GitHub, koble repoet til et Coolify-prosjekt, så håndteres bygging, SSL og domene automatisk.
+Dette prosjektet kjører på **Vercel** (region fra1), ikke Coolify. Det er et bevisst valg fra Håvard og overstyrer regelen over om å unngå Vercel for dette prosjektet. Databasen ligger fortsatt på Hetzner/Coolify og nås via `DATABASE_URL` (offentlig port + SSL). Si ifra hvis noe nytt flytter data ut av EU-infrastrukturen.
 
-Repoet har en minimal placeholder-side (`Dockerfile` + `public/index.html`) som allerede er klar til å deployes. Foreslå at brukeren deployer denne først, helt i starten av prosjektet, før dere begynner på faktisk funksjonalitet. Slår "Det virker"-siden opp på riktig domene, er Coolify-oppsettet bekreftet, og dere vet at eventuelle senere feil kommer fra koden, ikke fra pipelinen. Bytt ut placeholderen med det faktiske prosjektet så snart det finnes noe reelt å vise, ikke la den bli liggende.
-
-Steg-for-steg finnes i `docs/deploy-i-coolify.md`. Mange som bruker basbeta.no er ikke teknikere og har aldri brukt Coolify før. Ikke bare vis til fila og gå videre: gå gjennom stegene sammen med brukeren ett og ett i samtalen, spør hva de faktisk ser på skjermen, og anta ikke at de vet hva ting som "build pack", "port" eller "environment" betyr. Bekreft sammen at "Det virker"-siden faktisk vises på riktig domene før dere går videre til utvikling.
+Vercel-begrensninger å huske: ingen langlevende prosesser eller SSE (derfor polling), ingen `setInterval`, minne deles ikke mellom instanser. Tabellene ligger i Postgres-skjemaet `kalender`. Se `README.md` for deploy-steg.

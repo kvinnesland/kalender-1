@@ -7,34 +7,21 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Julen" />
+  <meta name="apple-mobile-web-app-title" content="Kalender" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="/style.css" />
-  <title>Julen 2026</title>
+  <title>Kalender</title>
 </head>
 <body>
-  <canvas id="snow" aria-hidden="true"></canvas>
-  <div id="lights" aria-hidden="true"></div>
-
   <!-- Innlogging -->
   <main id="login" class="screen" hidden>
     <div class="login-card">
-      <div class="big-tree">🎄</div>
-      <h1>Julen 2026</h1>
-      <p class="sub">Årets julekalender</p>
-      <form id="emailForm" autocomplete="on">
-        <label for="email">Gmail-adressen din</label>
-        <input id="email" type="email" inputmode="email" autocomplete="email" placeholder="navn@gmail.com" required />
-        <button class="btn primary" type="submit">Send meg en kode</button>
-      </form>
-      <form id="codeForm" hidden>
-        <label for="code">Skriv inn koden fra e-posten</label>
-        <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" pattern="[0-9]*" />
-        <button class="btn primary" type="submit">Logg inn</button>
-        <button class="btn ghost" type="button" id="backBtn">Bruk en annen adresse</button>
-      </form>
+      <div class="big-tree">📅</div>
+      <h1>Kalender</h1>
+      <p class="sub">Din personlige kalender, lister og handleliste</p>
+      <a class="btn primary" href="/api/auth/google">Logg inn med Google</a>
       <p id="loginMsg" class="msg" role="status"></p>
     </div>
   </main>
@@ -44,10 +31,9 @@
     <header>
       <div class="title-row">
         <div>
-          <h1>Julen 2026</h1>
+          <h1>Kalender</h1>
           <div id="countdown" class="countdown"></div>
         </div>
-        <button id="bellBtn" class="icon-btn" aria-label="Varsler">🔔</button>
         <button id="menuBtn" class="icon-btn avatar" aria-label="Meny"></button>
       </div>
       <nav id="strip" class="strip" aria-label="Dager"></nav>
@@ -57,12 +43,14 @@
       <div id="pager" class="pager"></div>
     </section>
     <section id="overview" class="view" hidden></section>
+    <section id="lists" class="view" hidden></section>
 
     <button id="fab" class="fab" aria-label="Legg til">＋</button>
 
     <nav class="tabs">
       <button data-view="day"><span>📅</span>Dag</button>
-      <button data-view="overview" class="on"><span>🎁</span>Oversikt</button>
+      <button data-view="overview" class="on"><span>📋</span>Oversikt</button>
+      <button data-view="lists"><span>🛒</span>Lister</button>
     </nav>
   </div>
 
@@ -70,16 +58,14 @@
   <div id="scrim" class="scrim" hidden></div>
   <form id="sheet" class="sheet" hidden>
     <div class="grab"></div>
-    <h2 id="sheetTitle">Ny ting</h2>
-    <div class="seg" id="catSeg" role="radiogroup" aria-label="Type"></div>
+    <h2 id="sheetTitle">Ny hendelse</h2>
     <label for="fTitle">Hva?</label>
-    <input id="fTitle" maxlength="120" autocomplete="off" placeholder="F.eks. Pinnekjøtt hos mormor" required />
+    <input id="fTitle" maxlength="120" autocomplete="off" placeholder="F.eks. Tannlege" required />
     <div class="row2">
       <div><label for="fDay">Dag</label><select id="fDay"></select></div>
       <div><label for="fTime">Klokkeslett</label><input id="fTime" type="time" /></div>
     </div>
-    <div id="whoBox"><label>Hvem er med?</label><div class="who" id="who"></div></div>
-    <label class="check"><input id="fDone" type="checkbox" /><span>Avtalt og klart ✓</span></label>
+    <label class="check"><input id="fDone" type="checkbox" /><span>Ferdig ✓</span></label>
     <div class="actions">
       <button type="button" id="delBtn" class="btn danger">Slett</button>
       <button type="submit" class="btn primary">Lagre</button>

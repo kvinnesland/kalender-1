@@ -1,7 +1,7 @@
 {
-  "name": "Julen 2026",
-  "short_name": "Julen",
-  "description": "Felles aktivitetskalender for julen",
+  "name": "Kalender",
+  "short_name": "Kalender",
+  "description": "Felles rullerende kalender",
   "lang": "nb",
   "start_url": "/",
   "scope": "/",
